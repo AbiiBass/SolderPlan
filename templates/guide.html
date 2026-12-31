@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Solder guide - {{ meta.name }}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --ink:#16202b; --mute:#5b6978; --line:#cfd7df; --accent:#2456d8; --warn:#b4540a; --err:#b3261e; }
+  * { box-sizing: border-box; }
+  body { font: 14px/1.5 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; color: var(--ink); max-width: 960px; margin: 0 auto; padding: 32px 24px 80px; }
+  h1 { font-size: 28px; margin: 0 0 4px; letter-spacing: -.01em; }
+  h2 { font-size: 18px; margin: 36px 0 10px; padding-bottom: 6px; border-bottom: 2px solid var(--ink); }
+  h3 { font-size: 15px; margin: 22px 0 6px; }
+  .sub { color: var(--mute); margin: 0 0 18px; }
+  table { border-collapse: collapse; width: 100%; margin: 8px 0; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 600; background: #f1f4f7; }
+  td.num, th.num { text-align: right; width: 56px; }
+  code, .mono { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12.5px; }
+  .check { display: flex; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); align-items: baseline; }
+  .check input { transform: translateY(2px); }
+  .check .where { margin-left: auto; color: var(--mute); }
+  .views { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .views figure { margin: 0; border: 1px solid var(--line); border-radius: 6px; padding: 8px; background: #10151c; }
+  .views figcaption { color: #cfd7df; font-size: 12px; margin-bottom: 6px; }
+  .views svg { width: 100%; height: auto; display: block; }
+  .tag { display: inline-block; padding: 0 7px; border-radius: 10px; font-size: 12px; background: #e8edf3; margin-right: 4px; }
+  .lvl-error { color: var(--err); font-weight: 600; } .lvl-warn { color: var(--warn); font-weight: 600; } .lvl-info { color: var(--mute); }
+  .net { break-inside: avoid; margin-bottom: 8px; }
+  .net b { color: var(--accent); }
+  .muted { color: var(--mute); }
+  @media print { body { padding: 0; } .views { grid-template-columns: 1fr; } h2 { break-after: avoid; } .check, tr { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<h1>{{ meta.name }}</h1>
+<p class="sub">{{ meta.board.label }} - {{ meta.board.cols }} &times; {{ meta.board.rows }} holes - generated {{ meta.date }}</p>
+<p class="muted">Hole names are <b>row letter + column number</b>, e.g. <code>C12</code> is row C, column 12, counted from the top-left of the <b>component side</b>.</p>
+
+{% if svg_top or svg_bottom %}
+<h2>Layout</h2>
+<div class="views">
+  {% if svg_top %}<figure><figcaption>Component side (top)</figcaption>{{ svg_top|safe }}</figure>{% endif %}
+  {% if svg_bottom %}<figure><figcaption>Solder side (bottom, mirrored as you flip the board)</figcaption>{{ svg_bottom|safe }}</figure>{% endif %}
+</div>
+{% endif %}
+
+<h2>Parts to gather</h2>
+<table>
+  <tr><th class="num">Qty</th><th>Part</th><th>Value / option</th><th>Refs</th></tr>
+  {% for r in bom %}
+  <tr><td class="num">{{ r.qty }}</td><td>{{ r.name }}{% if r.plugged %} <span class="tag">plug-in</span>{% endif %}</td><td>{{ r.value }}</td><td class="mono">{{ r.refs }}</td></tr>
+  {% endfor %}
+</table>
+
+{% if checks %}
+<h2>Design checks</h2>
+{% for c in checks %}<div class="lvl-{{ c.level }}">{{ c.level|upper }}: {{ c.msg }}</div>{% endfor %}
+{% endif %}
+
+<h2>1. Prepare the board</h2>
+{% if cuts %}
+<p>Cut the copper strip at each of these holes with a 3&nbsp;mm drill bit or track cutter (twist by hand, then check with a multimeter that the neighbours are isolated):</p>
+{% for c in cuts %}<label class="check"><input type="checkbox"><span class="mono">{{ c }}</span></label>{% endfor %}
+{% else %}
+<p class="muted">No strip cuts needed.</p>
+{% endif %}
+
+<h2>2. Solder component-side parts (lowest profile first)</h2>
+{% for s in steps %}
+<h3>{{ s.title }}</h3>
+{% for p in s.parts %}
+<label class="check">
+  <input type="checkbox">
+  <span><b class="mono">{{ p.ref }}</b> {{ p.name }}{% if p.value %} <span class="muted">({{ p.value }})</span>{% endif %}
+    {% if p.plugged %}<span class="tag">plug-in - do not solder, solder its socket instead</span>{% endif %}
+    <br><span class="muted">pins:</span>
+    <span class="mono">{% for pin in p.pins %}{{ pin.n }}&rarr;{{ pin.loc }}{% if not loop.last %}, {% endif %}{% endfor %}</span>
+  </span>
+  <span class="where mono">pin 1 at {{ p.loc }}</span>
+</label>
+{% endfor %}
+{% endfor %}
+
+{% if steps_bottom %}
+<h2>3. Solder-side components (perfboard)</h2>
+<p class="muted">Turn the board over. Place these parts on the <b>solder side</b>, push the leads through to the component side, hold them with tape or a clip, flip back and solder from the component side. Hole names below are still read from the component side, so the layout is the mirror of what you see on the solder side.</p>
+{% for s in steps_bottom %}
+<h3>{{ s.title }}</h3>
+{% for p in s.parts %}
+<label class="check">
+  <input type="checkbox">
+  <span><b class="mono">{{ p.ref }}</b> {{ p.name }}{% if p.value %} <span class="muted">({{ p.value }})</span>{% endif %} <span class="tag">solder side</span>
+    {% if p.plugged %}<span class="tag">plug-in - do not solder, solder its socket instead</span>{% endif %}
+    <br><span class="muted">pins:</span>
+    <span class="mono">{% for pin in p.pins %}{{ pin.n }}&rarr;{{ pin.loc }}{% if not loop.last %}, {% endif %}{% endfor %}</span>
+  </span>
+  <span class="where mono">pin 1 at {{ p.loc }}</span>
+</label>
+{% endfor %}
+{% endfor %}
+{% endif %}
+
+<h2>{{ 4 if steps_bottom else 3 }}. Wire it up</h2>
+{% if top_wires %}
+<h3>Component-side wires</h3>
+{% for w in top_wires %}<label class="check"><input type="checkbox"><span><span class="tag">{{ w.color }}</span> <span class="mono">{{ w.a }} &rarr; {% for v in w.via or [] %}{{ v }} &rarr; {% endfor %}{{ w.b }}</span> <span class="muted">{{ w.net }}</span></span></label>{% endfor %}
+{% endif %}
+{% if bottom_wires %}
+<h3>Solder-side wires</h3>
+{% for w in bottom_wires %}<label class="check"><input type="checkbox"><span><span class="tag">{{ w.color }}</span> <span class="mono">{{ w.a }} &rarr; {% for v in w.via or [] %}{{ v }} &rarr; {% endfor %}{{ w.b }}</span> <span class="muted">{{ w.net }}</span></span></label>{% endfor %}
+{% endif %}
+{% if solder %}
+<h3>Solder traces and bridges</h3>
+{% for w in solder %}<label class="check"><input type="checkbox"><span class="mono">{{ w.a }} &rarr; {% for v in w.via or [] %}{{ v }} &rarr; {% endfor %}{{ w.b }}</span> <span class="muted">{{ w.net }}</span></label>{% endfor %}
+{% endif %}
+{% if not (top_wires or bottom_wires or solder) %}<p class="muted">No wires or traces.</p>{% endif %}
+
+{% if labels %}
+<h2>Net labels</h2>
+<table>{% for l in labels %}<tr><td class="mono">{{ l.loc }}</td><td>{{ l.text }}</td></tr>{% endfor %}</table>
+{% endif %}
+
+<h2>{{ 5 if steps_bottom else 4 }}. Continuity test (before power-up)</h2>
+<p class="muted">With the board unpowered and modules unplugged, beep out each net, then check that different nets are <i>not</i> connected - especially supply to ground.</p>
+{% for n in nets %}
+<label class="check net"><input type="checkbox"><span><b>{{ n.name }}</b> <span class="muted">- {{ n.pins|length }} pins</span><br><span class="mono">{{ n.pins|join(', ') }}</span></span></label>
+{% endfor %}
+</body>
+</html>

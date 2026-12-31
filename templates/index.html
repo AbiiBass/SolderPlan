@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SolderPlan - perfboard &amp; veroboard planner</title>
+<script type="importmap">{"imports":{"three":"{{ url_for('static', filename='vendor/three/three.module.js') }}"}}</script>
+<script>window.SP = { static: "{{ url_for('static', filename='') }}" };</script>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231d6b43'/%3E%3Ccircle cx='9' cy='9' r='3' fill='%23d6a243'/%3E%3Ccircle cx='23' cy='9' r='3' fill='%23d6a243'/%3E%3Ccircle cx='9' cy='23' r='3' fill='%23d6a243'/%3E%3Ccircle cx='23' cy='23' r='3' fill='%23d6a243'/%3E%3Cpath d='M9 9L23 23' stroke='%23e8ecef' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+</head>
+<body>
+
+<header class="top">
+  <div class="brand" aria-label="SolderPlan">
+    <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="6" fill="#1d6b43"/><circle cx="9" cy="9" r="3" fill="#d6a243"/><circle cx="23" cy="9" r="3" fill="#d6a243"/><circle cx="9" cy="23" r="3" fill="#d6a243"/><circle cx="23" cy="23" r="3" fill="#d6a243"/><path d="M9 9L23 23" stroke="#e8ecef" stroke-width="3" stroke-linecap="round"/></svg>
+    <span>SolderPlan</span>
+  </div>
+  <input id="projName" class="proj-name" value="Untitled project" aria-label="Project name" spellcheck="false">
+  <span id="dirtyDot" class="dirty" title="Unsaved changes" hidden></span>
+  <nav class="actions">
+    <button id="btnNew">New</button>
+    <button id="btnOpen">Open…</button>
+    <button id="btnSave" class="primary">Save</button>
+    <div class="menu-wrap">
+      <button id="btnExport" aria-haspopup="true" aria-expanded="false">Export</button>
+      <div id="menuExport" class="menu" hidden>
+        <button data-exp="guide">Printable solder guide</button>
+        <button data-exp="bom">Bill of materials (CSV)</button>
+        <button data-exp="netlist">Netlist (TXT)</button>
+        <hr>
+        <button data-exp="png-top">Image: component side (PNG)</button>
+        <button data-exp="png-bottom">Image: solder side (PNG)</button>
+        <button data-exp="svg-top">Vector: component side (SVG)</button>
+        <button data-exp="svg-bottom">Vector: solder side (SVG)</button>
+        <hr>
+        <button data-exp="json">Project file (JSON)</button>
+        <button data-exp="import">Import project file…</button>
+      </div>
+    </div>
+    <span class="sep"></span>
+    <button id="btnUndo" title="Undo (Ctrl+Z)">Undo</button>
+    <button id="btnRedo" title="Redo (Ctrl+Y)">Redo</button>
+    <span class="sep"></span>
+    <button id="btnHelp">Help</button>
+  </nav>
+</header>
+
+<div class="tools" role="toolbar" aria-label="Tools">
+  <div class="seg" id="toolSeg">
+    <button data-tool="select" class="on" title="Select and move (V)">Select <kbd>V</kbd></button>
+    <button data-tool="wire" title="Hook-up wire between two holes (W)">Wire <kbd>W</kbd></button>
+    <button data-tool="solder" title="Solder trace / bridge on the solder side (T)">Solder trace <kbd>T</kbd></button>
+    <button data-tool="cut" title="Cut a copper strip at a hole (X)">Cut strip <kbd>X</kbd></button>
+    <button data-tool="label" title="Name a net at a hole (L)">Net label <kbd>L</kbd></button>
+    <button data-tool="erase" title="Delete what you click (E)">Erase <kbd>E</kbd></button>
+    <button data-tool="check" title="Click any point to see everything connected to it (C)">Check connections <kbd>C</kbd></button>
+  </div>
+  <div class="wire-opts" id="wireOpts">
+    <span class="lbl">Wire colour</span>
+    <div id="swatches" class="swatches"></div>
+    <label class="chk" title="Insert an elbow so every run is horizontal or vertical"><input type="checkbox" id="optOrtho"> Right-angle bends</label>
+    <div class="seg small" id="sideSeg">
+      <button data-side="top" class="on" title="Wire runs on the component side">Top</button>
+      <button data-side="bottom" title="Wire runs on the solder side">Bottom</button>
+    </div>
+  </div>
+  <div class="view-opts" id="viewOpts" role="group" aria-label="Board view">
+    <div class="seg" id="viewSeg" role="group" aria-label="Board side">
+      <button data-view="top" class="on" title="Component side (F)">Component side</button>
+      <button data-view="bottom" title="Solder side, mirrored as if you flipped the board (F)">Solder side</button>
+    </div>
+    <label class="chk opt"><input type="checkbox" id="optTracks" checked> Tracks</label>
+    <label class="chk opt"><input type="checkbox" id="optPins" checked> Pin names</label>
+    <label class="chk opt"><input type="checkbox" id="optRefs" checked> Labels</label>
+    <button id="btn3d" class="btn3d" title="Look at the finished board in 3D">View in 3D</button>
+  </div>
+</div>
+
+<main class="work">
+  <aside class="lib" aria-label="Parts library">
+    <div class="lib-head">
+      <input id="libSearch" type="search" placeholder="Search 290+ parts: ESP32, BME280, 10k…" aria-label="Search parts" spellcheck="false">
+    </div>
+    <div id="libTree" class="lib-tree"></div>
+  </aside>
+
+  <section class="stage" id="stage">
+    <svg id="cv" xmlns="http://www.w3.org/2000/svg" tabindex="0" aria-label="Board editor">
+      <g id="world">
+        <g id="gDefs"></g>
+        <g id="gMirror"><g id="gBase"></g><g id="gOver" style="pointer-events:none"></g></g>
+        <g id="gLabels" style="pointer-events:none"></g>
+        <g id="gTags" style="pointer-events:none"></g>
+        <g id="gHandles"></g>
+      </g>
+    </svg>
+    <div class="hud">
+      <div id="viewBadge" class="badge">Component side</div>
+      <div class="zoom">
+        <button id="zOut" title="Zoom out (-)" aria-label="Zoom out">−</button>
+        <button id="zFit" title="Fit board (0)">Fit</button>
+        <button id="zIn" title="Zoom in (+)" aria-label="Zoom in">+</button>
+      </div>
+    </div>
+    <div id="view3d" hidden></div>
+    <div id="toast" class="toast" role="status" hidden></div>
+  </section>
+
+  <aside class="inspector">
+    <div class="tabs" id="tabs" role="tablist">
+      <button data-tab="board" class="on" role="tab">Board</button>
+      <button data-tab="sel" role="tab">Selection</button>
+      <button data-tab="nets" role="tab">Nets</button>
+      <button data-tab="conn" role="tab">Connect</button>
+      <button data-tab="checks" role="tab">Checks <span id="chkBadge" class="count" hidden></span></button>
+      <button data-tab="bom" role="tab">BOM</button>
+    </div>
+    <div class="panes">
+      <div id="pane-board" class="pane"></div>
+      <div id="pane-sel" class="pane" hidden></div>
+      <div id="pane-nets" class="pane" hidden></div>
+      <div id="pane-conn" class="pane" hidden></div>
+      <div id="pane-checks" class="pane" hidden></div>
+      <div id="pane-bom" class="pane" hidden></div>
+    </div>
+  </aside>
+</main>
+
+<footer class="status">
+  <span id="stHint">Pick a part on the left, or choose a tool.</span>
+  <span id="stHole" class="mono"></span>
+</footer>
+
+<!-- Open project -->
+<dialog id="dlgOpen">
+  <form method="dialog" class="dlg">
+    <h2>Open a project</h2>
+    <div id="openList" class="open-list"></div>
+    <div class="dlg-foot">
+      <button type="button" id="btnExample">Load the example</button>
+      <button type="button" id="btnImport">Import file…</button>
+      <span class="spacer"></span>
+      <button value="close">Close</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Custom part builder -->
+<dialog id="dlgCustom">
+  <form method="dialog" class="dlg wide" id="frmCustom">
+    <h2 id="customTitle">New custom part</h2>
+    <p class="muted">Build a sensor, module or board that is not in the library. Pins are placed on the 2.54&nbsp;mm grid, pin 1 first.</p>
+    <div class="grid2">
+      <label>Name<input id="cuName" required placeholder="e.g. My LiDAR breakout"></label>
+      <label>Group<input id="cuSub" list="cuSubs" placeholder="Sensor, Module, Board…" value="Sensor"><datalist id="cuSubs"><option>Sensor</option><option>Module</option><option>Board</option><option>Connector</option><option>Driver</option></datalist></label>
+      <label>Layout
+        <select id="cuLayout">
+          <option value="row">Single row</option>
+          <option value="paired">Two rows, odd/even (2xN header)</option>
+          <option value="sides">Two sides (dev board)</option>
+          <option value="coords">Exact coordinates</option>
+        </select>
+      </label>
+      <label>Body colour<input id="cuColor" type="color" value="#2f6f9f"></label>
+    </div>
+    <label id="cuNamesWrap">Pin names <span class="muted">(comma or new line, pin 1 first)</span>
+      <textarea id="cuNames" rows="3" placeholder="VCC, GND, SCL, SDA"></textarea></label>
+    <div id="cuSidesWrap" hidden class="grid2">
+      <label>Left side pins<textarea id="cuLeft" rows="4" placeholder="top to bottom"></textarea></label>
+      <label>Right side pins<textarea id="cuRight" rows="4" placeholder="top to bottom"></textarea></label>
+      <label>Spacing between sides (holes)<input id="cuSpacing" type="number" min="1" max="40" value="6"></label>
+    </div>
+    <label id="cuCoordsWrap" hidden>Pins with coordinates <span class="muted">(one per line: name x y, in holes from pin 1)</span>
+      <textarea id="cuCoords" rows="5" placeholder="VCC 0 0&#10;GND 1 0&#10;SIG 2 0"></textarea></label>
+    <label id="cuDepthWrap">Body depth below the pin row (holes)<input id="cuDepth" type="number" min="1" max="30" step="0.5" value="2.5"></label>
+    <div class="dlg-foot">
+      <span class="muted" id="cuInfo"></span>
+      <span class="spacer"></span>
+      <button value="cancel" formnovalidate>Cancel</button>
+      <button id="btnCuSave" class="primary" value="ok">Save to my parts</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Help -->
+<dialog id="dlgHelp">
+  <form method="dialog" class="dlg wide">
+    <h2>How SolderPlan works</h2>
+    <div class="help">
+      <section>
+        <h3>Plan a build</h3>
+        <ol>
+          <li>Set the <b>board</b> type and size in the Board tab.</li>
+          <li>Pick a part on the left, then click the board to drop it. <kbd>R</kbd> rotates, <kbd>Esc</kbd> stops placing.</li>
+          <li>Connect holes with <b>Wire</b> (hook-up wire) or <b>Solder trace</b> (solder bridges). On strip boards, <b>Cut strip</b> isolates a hole.</li>
+          <li>Flip to the <b>Solder side</b> to see exactly what you will see with the iron in hand: mirrored, with strips and joints.</li>
+          <li><b>Wires bend.</b> With Wire or Solder trace: click a start hole, <i>click</i> to lock each bend as you move around, then <i>double-click</i> the hole where the wire ends. Turn on <b>Right-angle bends</b> for automatic elbows. Double-click a placed wire to add a bend, drag the orange handles to reshape it.</li>
+          <li><b>Check connections</b> (<kbd>C</kbd>): click any hole or pin and everything electrically joined to it lights up. The Connect tab lists each point with the route that links it (strip, wire, solder trace…); click a row to trace that route on the board.</li>
+          <li>When you are done, <b>View in 3D</b> shows the board with its parts. The editor stays 2D until you ask. There you can <b>Save image</b> (PNG) or <b>Export 3D model</b>: one <code>.glb</code> file with the original colours, ready for PowerPoint (Insert &rarr; 3D Models &rarr; This Device).</li>
+          <li>On a <b>perfboard</b> parts can go on <i>either</i> face: flip with <kbd>F</kbd> and the next part you place lands on the face you are looking at. Change it later under <b>Mounted on</b>.</li>
+          <li>Open <b>Checks</b> for shorts, off-board pins and overlaps, then <b>Export → Printable solder guide</b>.</li>
+        </ol>
+      </section>
+      <section>
+        <h3>Shortcuts</h3>
+        <table class="keys">
+          <tr><td><kbd>V</kbd> <kbd>W</kbd> <kbd>T</kbd> <kbd>X</kbd> <kbd>L</kbd> <kbd>E</kbd> <kbd>C</kbd></td><td>Select, wire, trace, cut, label, erase, check connections</td></tr>
+          <tr><td><kbd>R</kbd> / <kbd>Shift+R</kbd></td><td>Rotate clockwise / back</td></tr>
+          <tr><td><kbd>F</kbd></td><td>Flip between component and solder side</td></tr>
+          <tr><td><kbd>Del</kbd></td><td>Delete selection</td></tr>
+          <tr><td>Arrows</td><td>Nudge the selected part one hole</td></tr>
+          <tr><td><kbd>Ctrl+C</kbd> <kbd>Ctrl+X</kbd> <kbd>Ctrl+V</kbd></td><td>Copy, cut, paste parts and wires. Paste lands at the mouse pointer when it is over the board</td></tr>
+          <tr><td><kbd>Ctrl+D</kbd></td><td>Duplicate the selection</td></tr>
+          <tr><td>Shift+click, Shift+drag, <kbd>Ctrl+A</kbd></td><td>Select several / box-select / select all</td></tr>
+          <tr><td><kbd>Ctrl+Z</kbd> <kbd>Ctrl+Y</kbd></td><td>Undo, redo</td></tr>
+          <tr><td><kbd>Ctrl+S</kbd></td><td>Save</td></tr>
+          <tr><td>Wheel / drag</td><td>Zoom / pan (drag empty space, or middle mouse)</td></tr>
+          <tr><td>Click a hole</td><td>Highlight everything connected to it</td></tr>
+        </table>
+      </section>
+      <section>
+        <h3>Good to know</h3>
+        <ul>
+          <li>Pin names on breakout boards are the <i>typical</i> ones. Clones differ, so rename any pin in the Selection tab.</li>
+          <li>Tick <b>Plug-in module</b> when a module sits in female sockets: place the socket strips too, and the guide tells you to solder the sockets, not the module.</li>
+          <li>Nets are named from labels, then from pins called GND / 3V3 / 5V…, so a short between supply and ground is flagged.</li>
+          <li>Projects save to the <code>data</code> folder next to the app. Your own parts live in <code>data/custom_parts.json</code>.</li>
+        </ul>
+      </section>
+    </div>
+    <div class="dlg-foot"><span class="spacer"></span><button value="close" class="primary">Got it</button></div>
+  </form>
+</dialog>
+
+<input type="file" id="fileIn" accept=".json,application/json" hidden>
+
+<script src="{{ url_for('static', filename='js/core.js') }}"></script>
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
